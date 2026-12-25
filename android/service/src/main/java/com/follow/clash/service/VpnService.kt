@@ -1,5 +1,7 @@
 package com.follow.clash.service
 
+import android.app.ActivityManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -27,6 +29,19 @@ class VpnService : SystemVpnService(), ManagedService, RunResources {
     private val modules = ServiceModules(this)
     private val runs = ManagedRuns(this)
     private val binder = LocalBinder()
+    private val starts = VpnStartRequests { notifyVpnStartRequested() }
+
+    @Suppress("DEPRECATION")
+    override fun onCreate() {
+        super.onCreate()
+        // A sticky restart can recreate the service without delivering a null start command.
+        val self = ComponentName(this, VpnService::class.java)
+        val record = runCatching {
+            getSystemService<ActivityManager>()?.getRunningServices(Int.MAX_VALUE)
+                ?.firstOrNull { it.service == self }
+        }.onFailure { GlobalState.log("Unable to check VPN service state: $it") }.getOrNull()
+        starts.restore(started = record?.started == true, foreground = record?.foreground == true)
+    }
 
     override fun onDestroy() {
         try {
@@ -86,9 +101,7 @@ class VpnService : SystemVpnService(), ManagedService, RunResources {
         }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Android starts always-on VPN through this callback instead of FlClash's bound-service
-        // path. Notify the app layer so it can restore Core and fully initialize the VPN service.
-        notifyVpnStartRequested()
+        starts.command(sticky = intent == null, action = intent?.action)
         return super.onStartCommand(intent, flags, startId)
     }
 
@@ -147,6 +160,7 @@ class VpnService : SystemVpnService(), ManagedService, RunResources {
                         congestionController = options.congestionController,
                     ),
                 )
+                retainService()
             }
 
             override fun discard() = ParcelFileDescriptor.adoptFd(fd).close()
@@ -155,6 +169,12 @@ class VpnService : SystemVpnService(), ManagedService, RunResources {
                 Core.stopTun()
             }
         }
+    }
+
+    private fun retainService() {
+        runCatching {
+            startService(Intent(this, VpnService::class.java).setAction(RETAIN_VPN))
+        }.onFailure { GlobalState.log("Unable to retain VPN service: $it") }
     }
 
     private fun Builder.configureAccessControl(options: VpnOptions) {

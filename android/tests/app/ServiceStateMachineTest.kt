@@ -1913,6 +1913,25 @@ class ServiceStateMachineTest {
     }
 
     @Test
+    fun `a cold VPN restart and a second system start share one setup and tunnel`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val gate = CompletableDeferred<Unit>()
+        host.duringSetup = { gate.await() }
+
+        val first = host.machine.handleBroadcast(BroadcastAction.VPN_START_REQUESTED) { null }
+        testScheduler.runCurrent()
+        assertEquals(1, host.setupCalls)
+        host.machine.deliverSystemStart()
+        gate.complete(Unit)
+        first.await()
+
+        assertEquals(1, host.setupCalls)
+        assertEquals(1, host.startCalls)
+        assertEquals(1, host.service.tunnelsHeld)
+        assertEquals(RunState.STARTED, host.machine.runState.value)
+    }
+
+    @Test
     fun `a system start that the service refuses leaves nothing bound or running`() = runTest {
         val host = FakeHost(backgroundScope)
         host.service.failStart = true

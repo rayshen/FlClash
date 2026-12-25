@@ -473,6 +473,10 @@ Quick Settings, notification, revoke, and Always-on VPN paths converge on the sa
   its own target, following accepted policy changes. The listener queue orders the short receipts and this
   handoff. Android reads options and awaits the run outside the queue. Desktop sends settle inside the queue
   and can retry across Core restart.
+- Once Core takes the VPN tunnel, the service starts itself with `RETAIN_VPN` so it outlives the UI binding.
+  This command requests no run. When Android recreates a service it still records as both started and foreground,
+  `VpnStartRequests` sends the same `VPN_START_REQUESTED` as Always-on, once even if a null start command follows.
+  A fresh binding alone never asks for a run. Stop and revoke still end the started lifetime with `stopSelf()`.
 - Android may create an Always-on `VpnService` through `onStartCommand()` without FlClash's bound-service path. The service
   sends the explicit, permission-protected `VPN_START_REQUESTED` broadcast to `ServiceBroadcastReceiver`, which routes it
   through `ServiceStateMachine.handleBroadcast` to `handleStartAction()` so Core/configuration and the normal binding
